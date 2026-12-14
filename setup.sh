@@ -324,6 +324,11 @@ remove_legacy_omenctl() {
     echo "Legacy cleanup complete."
 }
 
+# Use the account's UID, groups and default environment without starting its shell.
+run_as_install_user() {
+    setpriv --reuid="$SUDO_USER" --regid="$(id -g "$SUDO_USER")" --init-groups --reset-env "$@"
+}
+
 rustc_meets_min_version() {
     local rustc_bin="$1"
     [[ -x "$rustc_bin" ]] || return 1
@@ -362,7 +367,7 @@ do_build() {
         if ! rustc_meets_min_version "$user_home/.cargo/bin/rustc"; then
             if [[ -x "$user_home/.cargo/bin/rustup" ]]; then
                 echo "Updating Rust toolchain for $SUDO_USER to stable (>= 1.85)..."
-                su - "$SUDO_USER" -c "export PATH=\"\$HOME/.cargo/bin:\$PATH\"; rustup update stable" || true
+                (cd "$user_home" && run_as_install_user "$user_home/.cargo/bin/rustup" update stable) || true
             fi
         fi
         if rustc_meets_min_version "$user_home/.cargo/bin/rustc"; then
@@ -608,7 +613,7 @@ EOF
         if [ -d "/run/user/$user_id" ]; then
             echo "Starting omen-tray for $SUDO_USER..."
             killall -q -u "$SUDO_USER" omen-tray 2>/dev/null || true
-            su - "$SUDO_USER" -c "XDG_RUNTIME_DIR=/run/user/$user_id /usr/bin/omen-tray >/dev/null 2>&1 &" || true
+            (cd / && run_as_install_user env XDG_RUNTIME_DIR="/run/user/$user_id" setsid /usr/bin/omen-tray) </dev/null >/dev/null 2>&1 &
         fi
     fi
 
